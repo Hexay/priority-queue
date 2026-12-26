@@ -1156,6 +1156,19 @@ mod serde_tests_basics {
     use twox_hash::XxHash64;
 
     #[test]
+    fn serde_duplicate_item() {
+        #[cfg(feature = "std")]
+        type PqType = PriorityQueue<String, i32>;
+        #[cfg(not(feature = "std"))]
+        type PqType = PriorityQueue<String, i32, BuildHasherDefault<XxHash64>>;
+
+        let pq: PqType = serde_json::from_str(r#"[["a",1],["b",2],["a",3]]"#).unwrap();
+        assert_eq!(pq.len(), 2);
+        assert_eq!(pq.get_priority("a"), Some(&3));
+        assert_eq!(pq.into_sorted_iter().count(), 2);
+    }
+
+    #[test]
     fn serde_empty() {
         #[cfg(feature = "std")]
         let pq: PriorityQueue<String, i32> = PriorityQueue::new();
