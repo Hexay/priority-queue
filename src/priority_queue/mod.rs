@@ -943,17 +943,9 @@ where
 {
     fn extend<T: IntoIterator<Item = (I, P)>>(&mut self, iter: T) {
         let iter = iter.into_iter();
-        let (min, max) = iter.size_hint();
-        let rebuild = if let Some(max) = max {
-            self.reserve(max);
-            better_to_rebuild(self.len(), max)
-        } else if min != 0 {
-            self.reserve(min);
-            better_to_rebuild(self.len(), min)
-        } else {
-            false
-        };
-        if rebuild {
+        let (min, _) = iter.size_hint();
+        self.reserve(min);
+        if better_to_rebuild(self.len(), min) {
             self.store.extend(iter);
             self.heap_build();
         } else {

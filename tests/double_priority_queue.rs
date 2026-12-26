@@ -31,6 +31,22 @@ mod doublepq_tests {
     pub use priority_queue::DoublePriorityQueue;
 
     #[test]
+    fn collect_with_large_upper_size_hint() {
+        let pq: DoublePriorityQueue<_, _> = (0..usize::MAX)
+            .map(|i| (i, i))
+            .take_while(|&(i, _)| i < 10)
+            .collect();
+        assert_eq!(pq.len(), 10);
+    }
+
+    #[test]
+    fn extend_with_large_upper_size_hint() {
+        let mut pq: DoublePriorityQueue<_, _> = (0..10).map(|i| (i, i)).collect();
+        pq.extend((5..usize::MAX).map(|i| (i, i)).take_while(|&(i, _)| i < 20));
+        assert_eq!(pq.len(), 20);
+    }
+
+    #[test]
     fn init() {
         let pq: DoublePriorityQueue<String, i32> = DoublePriorityQueue::new();
         println!("{:?}", pq);
