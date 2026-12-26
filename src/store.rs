@@ -37,11 +37,12 @@ use equivalent::Equivalent;
 use std::cmp::{Eq, Ord};
 #[cfg(feature = "std")]
 use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hash};
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::iter::{FromIterator, IntoIterator, Iterator};
 use std::mem::swap;
 
-use indexmap::map::{IndexMap, MutableKeys};
+use indexmap::map::raw_entry_v1::{RawEntryApiV1, RawEntryMut};
+use indexmap::map::{Entry, IndexMap, MutableKeys};
 
 /// The Index of the element in the Map
 #[derive(Copy, Clone, Debug, Ord, PartialOrd, Eq, PartialEq)]
@@ -377,6 +378,28 @@ where
     I: Hash + Eq,
     H: BuildHasher,
 {
+    /// Returns true if the item is new. Otherwise both the item and its priority are replaced.
+    fn insert_or_replace(&mut self, item: I, priority: P) -> bool {
+        let mut hasher = self.map.hasher().build_hasher();
+        item.hash(&mut hasher);
+        let hash = hasher.finish();
+        match self
+            .map
+            .raw_entry_mut_v1()
+            .from_key_hashed_nocheck(hash, &item)
+        {
+            RawEntryMut::Occupied(mut entry) => {
+                *entry.key_mut() = item;
+                entry.insert(priority);
+                false
+            }
+            RawEntryMut::Vacant(entry) => {
+                entry.insert_hashed_nocheck(hash, item, priority);
+                true
+            }
+        }
+    }
+
     pub fn retain<F>(&mut self, mut predicate: F)
     where
         F: FnMut(&I, &P) -> bool,
@@ -544,9 +567,9 @@ where
         // what should we do for duplicated keys?
         // ignore
         for (k, v) in other.drain() {
-            if !self.map.contains_key(&k) {
+            if let Entry::Vacant(entry) = self.map.entry(k) {
                 let i = self.size;
-                self.map.insert(k, v);
+                entry.insert(v);
                 self.heap.push(Index(i));
                 self.qp.push(Position(i));
                 self.size += 1;
@@ -602,8 +625,8 @@ where
         let mut store = Self::with_capacity_and_hasher(vec.len(), <_>::default());
         let mut i = 0;
         for (item, priority) in vec {
-            if !store.map.contains_key(&item) {
-                store.map.insert(item, priority);
+            if let Entry::Vacant(entry) = store.map.entry(item) {
+                entry.insert(priority);
                 store.qp.push(Position(i));
                 store.heap.push(Index(i));
                 i += 1;
@@ -634,12 +657,7 @@ where
             Self::with_hasher(<_>::default())
         };
         for (item, priority) in iter {
-            if store.map.contains_key(&item) {
-                let (_, old_item, old_priority) = store.map.get_full_mut2(&item).unwrap();
-                *old_item = item;
-                *old_priority = priority;
-            } else {
-                store.map.insert(item, priority);
+            if store.insert_or_replace(item, priority) {
                 store.qp.push(Position(store.size));
                 store.heap.push(Index(store.size));
                 store.size += 1;
@@ -657,12 +675,7 @@ where
 {
     fn extend<T: IntoIterator<Item = (I, P)>>(&mut self, iter: T) {
         for (item, priority) in iter {
-            if self.map.contains_key(&item) {
-                let (_, old_item, old_priority) = self.map.get_full_mut2(&item).unwrap();
-                *old_item = item;
-                *old_priority = priority;
-            } else {
-                self.map.insert(item, priority);
+            if self.insert_or_replace(item, priority) {
                 self.qp.push(Position(self.size));
                 self.heap.push(Index(self.size));
                 self.size += 1;
